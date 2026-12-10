@@ -42,6 +42,22 @@ export interface DistrictItem {
   trend?: TrendPoint[]
 }
 
+export interface ListingItem {
+  houseid: number
+  title: string
+  areaSqm: string
+  layout: string
+  facing: string
+  community: string
+  totalWan: number | null
+  unit: number | null
+  img: string
+  vr: boolean
+  video: boolean
+  tags: string[]
+  album: string[]
+}
+
 export interface CommunityItem {
   id: string
   name: string
@@ -52,7 +68,12 @@ export interface CommunityItem {
   mom: number | null
   yoy: number | null
   saleCount?: number
+  rentCount?: number
   followers?: number
+  coverImg?: string
+  hasVr?: boolean
+  albumCount?: number
+  listings?: ListingItem[]
   trend?: TrendPoint[]
 }
 
@@ -116,7 +137,7 @@ export interface HealthResult {
 }
 
 export interface WatchItem {
-  key: string // `${cityCode}:${kind}:${id}`
+  key: string
   kind: 'district' | 'community'
   id: string
   name: string
@@ -124,8 +145,8 @@ export interface WatchItem {
   cityName: string
   district?: string
   addedAt: string
-  targetPrice?: number | null // 低于此单价触发预警
-  dropAlertPct?: number | null // 环比跌幅超过此百分比触发预警（正数，如 1.5 表示跌超 1.5%）
+  targetPrice?: number | null
+  dropAlertPct?: number | null
 }
 
 export interface CompareTarget {

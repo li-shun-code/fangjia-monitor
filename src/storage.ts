@@ -13,6 +13,8 @@ export interface UserPrefs {
   theme: ThemeMode
 }
 
+const VALID_SOURCES = new Set(['cq_real', 'cq_hot', 'china_10', 'custom'])
+
 function readJson<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(key)
@@ -32,11 +34,16 @@ function writeJson(key: string, value: unknown) {
 }
 
 export function loadPrefs(): UserPrefs {
-  return readJson<UserPrefs>(KEYS.prefs, {
+  const saved = readJson<UserPrefs>(KEYS.prefs, {
     city: 'cq',
-    sourceId: 'demo',
+    sourceId: 'cq_real',
     theme: 'dark',
   })
+  // 自动迁移旧版已下线的代理源 ID 到默认的重庆实景全量源
+  if (!VALID_SOURCES.has(saved.sourceId)) {
+    saved.sourceId = saved.city === 'cq' ? 'cq_real' : 'china_10'
+  }
+  return saved
 }
 
 export function savePrefs(prefs: UserPrefs) {

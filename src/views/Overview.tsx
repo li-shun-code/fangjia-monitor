@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { deltaClass, DOWN_COLOR, formatPct, formatPrice, getChartTheme, PALETTE, UP_COLOR } from '../charts'
 import { useChart } from '../useChart'
-import type { DistrictItem, OverviewResponse, ThemeMode } from '../types'
+import type { CommunityItem, DistrictItem, OverviewResponse, ThemeMode } from '../types'
 
 interface OverviewProps {
   data: OverviewResponse
@@ -11,10 +11,11 @@ interface OverviewProps {
   onToggleWatch: (item: { kind: 'district' | 'community'; id: string; name: string; district?: string }) => void
   onToggleCompare: (item: { kind: 'district' | 'community'; id: string; name: string; district?: string }) => void
   onSelectDistrict: (d: DistrictItem) => void
+  onSelectCommunity: (c: CommunityItem) => void
   onGoCompareSources: () => void
 }
 
-type RangeKey = '3m' | '6m' | '12m' | 'all'
+type RangeKey = '7d' | '15d' | 'all'
 type ChartMode = 'price' | 'mom'
 type SortKey = 'avg' | 'mom' | 'yoy'
 type FilterDir = 'all' | 'up' | 'down'
@@ -27,17 +28,18 @@ export function Overview({
   onToggleWatch,
   onToggleCompare,
   onSelectDistrict,
+  onSelectCommunity,
   onGoCompareSources,
 }: OverviewProps) {
-  const [range, setRange] = useState<RangeKey>('12m')
+  const [range, setRange] = useState<RangeKey>('all')
   const [chartMode, setChartMode] = useState<ChartMode>('price')
   const [sortBy, setSortBy] = useState<SortKey>('avg')
   const [filterDir, setFilterDir] = useState<FilterDir>('all')
+  const [showAllBars, setShowAllBars] = useState(false)
 
   const { city, source, districts, communities } = data
   const unit = city.unit || source.unit
 
-  // 市场情绪统计（上涨 vs 下跌区县分布）
   const sentiment = useMemo(() => {
     let up = 0
     let down = 0
@@ -51,21 +53,17 @@ export function Overview({
     return { up, down, flat, total, upPct: total ? Math.round((up / total) * 100) : 0 }
   }, [districts])
 
-  // 趋势切片
   const slicedTrend = useMemo(() => {
     const t = data.trend ?? []
-    if (range === '3m') return t.slice(-3)
-    if (range === '6m') return t.slice(-6)
-    if (range === '12m') return t.slice(-12)
+    if (range === '7d') return t.slice(-7)
+    if (range === '15d') return t.slice(-15)
     return t
   }, [data.trend, range])
 
-  // 主趋势图（均价折线 / 月度环比柱图）
   const trendOpt = useMemo(() => {
     if (slicedTrend.length < 2) return null
     const ct = getChartTheme(theme)
     const dates = slicedTrend.map((p) => p.date)
-    const isIndex = unit.includes('指数')
 
     if (chartMode === 'mom') {
       return {
@@ -105,9 +103,7 @@ export function Overview({
       }
     }
 
-    const avgAll = Number(
-      (slicedTrend.reduce((s, p) => s + p.avg, 0) / slicedTrend.length).toFixed(isIndex ? 1 : 0)
-    )
+    const avgAll = Math.round(slicedTrend.reduce((s, p) => s + p.avg, 0) / slicedTrend.length)
     return {
       tooltip: {
         trigger: 'axis',
@@ -118,8 +114,8 @@ export function Overview({
           const item = params[0]
           const pt = slicedTrend[item.dataIndex]
           return `<div style="font-weight:600;margin-bottom:4px">${pt.date}</div>
-            <div>${isIndex ? '价格指数' : '参考均价'}：<b>${formatPrice(pt.avg, unit)}</b></div>
-            <div>月度环比：<b style="color:${pt.mom >= 0 ? UP_COLOR : DOWN_COLOR}">${formatPct(pt.mom)}</b></div>`
+            <div>参考均价：<b>${formatPrice(pt.avg, unit)}</b></div>
+            <div>环比：<b style="color:${pt.mom >= 0 ? UP_COLOR : DOWN_COLOR}">${formatPct(pt.mom)}</b></div>`
         },
       },
       grid: { left: 64, right: 24, top: 26, bottom: 30 },
@@ -137,7 +133,7 @@ export function Overview({
       },
       series: [
         {
-          name: isIndex ? '价格指数' : '城市均价',
+          name: '城市均价',
           type: 'line',
           smooth: true,
           symbolSize: 7,
@@ -161,8 +157,8 @@ export function Overview({
             silent: true,
             symbol: 'none',
             lineStyle: { type: 'dashed', color: ct.text, opacity: 0.45 },
-            label: { color: ct.text, formatter: isIndex ? '荣枯线 100' : `区间均值 ${avgAll}` },
-            data: [{ yAxis: isIndex ? 100 : avgAll }],
+            label: { color: ct.text, formatter: `区间均值 ${avgAll}` },
+            data: [{ yAxis: avgAll }],
           },
         },
       ],
@@ -171,7 +167,6 @@ export function Overview({
 
   const trendRef = useChart(trendOpt)
 
-  // 排序和过滤后的区县列表
   const sortedDistricts = useMemo(() => {
     const list = districts.filter((d) => {
       if (filterDir === 'up') return (d.mom ?? 0) > 0
@@ -185,10 +180,13 @@ export function Overview({
     })
   }, [districts, sortBy, filterDir])
 
-  // 区县柱状图（前 15 个）
+  const barDistricts = useMemo(
+    () => (showAllBars ? sortedDistricts : sortedDistricts.slice(0, 18)),
+    [sortedDistricts, showAllBars]
+  )
+
   const distBarOpt = useMemo(() => {
-    const top = sortedDistricts.slice(0, 14)
-    if (top.length === 0) return null
+    if (barDistricts.length === 0) return null
     const ct = getChartTheme(theme)
     return {
       tooltip: {
@@ -198,14 +196,14 @@ export function Overview({
         borderColor: ct.tooltipBorder,
         textStyle: { color: ct.strong },
         formatter: (params: any[]) => {
-          const d = top[params[0].dataIndex]
+          const d = barDistricts[params[0].dataIndex]
           return `<div style="font-weight:600;margin-bottom:4px">${d.name}</div>
             <div>均价：<b>${formatPrice(d.avg, unit)}</b></div>
             <div>环比：<b style="color:${(d.mom ?? 0) >= 0 ? UP_COLOR : DOWN_COLOR}">${formatPct(d.mom)}</b></div>
             <div>同比：<b>${formatPct(d.yoy)}</b></div>`
         },
       },
-      grid: { left: 78, right: 56, top: 12, bottom: 18 },
+      grid: { left: 74, right: 56, top: 10, bottom: 18 },
       xAxis: {
         type: 'value',
         splitLine: { lineStyle: { color: ct.splitLine } },
@@ -214,7 +212,7 @@ export function Overview({
       yAxis: {
         type: 'category',
         inverse: true,
-        data: top.map((d) => d.name),
+        data: barDistricts.map((d) => d.name),
         axisLine: { show: false },
         axisTick: { show: false },
         axisLabel: { color: ct.strong, fontSize: 12 },
@@ -222,8 +220,8 @@ export function Overview({
       series: [
         {
           type: 'bar',
-          barMaxWidth: 16,
-          data: top.map((d) => ({
+          barMaxWidth: 14,
+          data: barDistricts.map((d) => ({
             value: d.avg,
             itemStyle: {
               color: (d.mom ?? 0) >= 0 ? UP_COLOR : DOWN_COLOR,
@@ -235,25 +233,24 @@ export function Overview({
             position: 'right',
             color: ct.text,
             fontSize: 11,
-            formatter: (p: any) => formatPct(top[p.dataIndex]?.mom),
+            formatter: (p: any) => formatPct(barDistricts[p.dataIndex]?.mom),
           },
         },
       ],
     }
-  }, [sortedDistricts, theme, unit])
+  }, [barDistricts, theme, unit])
 
   const distBarRef = useChart(distBarOpt, (p) => {
-    const d = sortedDistricts[p.dataIndex]
+    const d = barDistricts[p.dataIndex]
     if (d) onSelectDistrict(d)
   })
 
-  // 热门小区涨跌双榜
   const upCommunities = useMemo(
     () =>
       [...communities]
         .filter((c) => c.mom != null && c.mom > 0)
         .sort((a, b) => (b.mom ?? 0) - (a.mom ?? 0))
-        .slice(0, 8),
+        .slice(0, 10),
     [communities]
   )
   const downCommunities = useMemo(
@@ -261,7 +258,7 @@ export function Overview({
       [...communities]
         .filter((c) => c.mom != null && c.mom < 0)
         .sort((a, b) => (a.mom ?? 0) - (b.mom ?? 0))
-        .slice(0, 8),
+        .slice(0, 10),
     [communities]
   )
 
@@ -276,15 +273,15 @@ export function Overview({
         </div>
       )}
 
-      {/* 核心 KPI 指标卡 */}
+      {/* 核心 KPI */}
       <section className="kpi-grid">
         <div className="card kpi-card">
           <div className="kpi-top">
-            <span className="kpi-label">{city.name} · {unit.includes('指数') ? '最新价格指数' : '参考均价'}</span>
+            <span className="kpi-label">{city.name} · 参考均价</span>
             <span className="tag-chip">{city.month || '最新'}</span>
           </div>
           <div className="kpi-main">{formatPrice(city.avg, unit)}</div>
-          <div className="kpi-sub">数据源：{source.name}</div>
+          <div className="kpi-sub">当前源：{source.name}</div>
         </div>
 
         <div className={`card kpi-card ${deltaClass(city.mom)}`}>
@@ -302,31 +299,23 @@ export function Overview({
             <span className="kpi-arrow">{city.yoy != null ? (city.yoy > 0 ? '▲' : city.yoy < 0 ? '▼' : '—') : ''}</span>
           </div>
           <div className="kpi-main delta-text">{formatPct(city.yoy)}</div>
-          <div className="kpi-sub">年度变化参考</div>
+          <div className="kpi-sub">覆盖 {districts.length} 个区县 · {communities.length} 个小区</div>
         </div>
 
         <div className="card kpi-card">
           <div className="kpi-top">
-            <span className="kpi-label">区域涨跌分布</span>
-            <span className="muted-text">{sentiment.total > 0 ? `${sentiment.total} 个区县` : '城市级'}</span>
+            <span className="kpi-label">区县涨跌分布</span>
+            <span className="muted-text">{sentiment.total} 个区县</span>
           </div>
-          {sentiment.total > 0 ? (
-            <>
-              <div className="sentiment-nums">
-                <span className="up">涨 {sentiment.up}</span>
-                <span className="muted-text">平 {sentiment.flat}</span>
-                <span className="down">跌 {sentiment.down}</span>
-              </div>
-              <div className="sentiment-bar" aria-label="涨跌比例条">
-                <div className="seg-up" style={{ width: `${sentiment.upPct}%` }} />
-                <div className="seg-down" style={{ width: `${100 - sentiment.upPct}%` }} />
-              </div>
-            </>
-          ) : (
-            <div className="kpi-sub" style={{ marginTop: 10 }}>
-              当前数据源为城市宏观指数，切换「演示源」或「本地档案」可看区县明细。
-            </div>
-          )}
+          <div className="sentiment-nums">
+            <span className="up">涨 {sentiment.up}</span>
+            <span className="muted-text">平 {sentiment.flat}</span>
+            <span className="down">跌 {sentiment.down}</span>
+          </div>
+          <div className="sentiment-bar" aria-label="涨跌比例条">
+            <div className="seg-up" style={{ width: `${sentiment.upPct}%` }} />
+            <div className="seg-down" style={{ width: `${100 - sentiment.upPct}%` }} />
+          </div>
         </div>
       </section>
 
@@ -335,21 +324,21 @@ export function Overview({
         <div className="panel-head">
           <div>
             <h2>{city.name} 价格变化走势</h2>
-            <p className="muted-text">支持切换周期与「均价曲线 / 环比涨跌」视角</p>
+            <p className="muted-text">支持切换周期与「均价曲线 / 环比涨跌」双视角</p>
           </div>
           <div className="panel-tools">
             <div className="seg-group">
               <button type="button" className={chartMode === 'price' ? 'active' : ''} onClick={() => setChartMode('price')}>
-                {unit.includes('指数') ? '指数走势' : '均价走势'}
+                均价走势
               </button>
               <button type="button" className={chartMode === 'mom' ? 'active' : ''} onClick={() => setChartMode('mom')}>
-                月度环比
+                环比涨跌
               </button>
             </div>
             <div className="seg-group">
-              {(['3m', '6m', '12m', 'all'] as RangeKey[]).map((k) => (
+              {(['7d', '15d', 'all'] as RangeKey[]).map((k) => (
                 <button key={k} type="button" className={range === k ? 'active' : ''} onClick={() => setRange(k)}>
-                  {k === '3m' ? '近3月' : k === '6m' ? '近6月' : k === '12m' ? '近1年' : '全部'}
+                  {k === '7d' ? '近7期' : k === '15d' ? '近15期' : '全部'}
                 </button>
               ))}
             </div>
@@ -358,26 +347,39 @@ export function Overview({
         {slicedTrend.length >= 2 ? (
           <div ref={trendRef} className="chart-lg" />
         ) : (
-          <div className="empty-box">当前数据源暂未返回多期历史曲线（仅含最新一期数据）。</div>
+          <div className="empty-box">当前数据源仅含最新一期数据。</div>
         )}
       </section>
 
-      {/* 区县排行与交互表 */}
+      {/* 区县排行与全量明细表 */}
       {districts.length > 0 && (
         <section className="two-col-grid">
           <div className="card panel">
             <div className="panel-head">
               <div>
-                <h2>区县均价排行（点击柱条看详情）</h2>
-                <p className="muted-text">红涨绿跌 · 展示前 14 个区县</p>
+                <h2>区县均价排行（点击看商圈与实景）</h2>
+                <p className="muted-text">红涨绿跌 · 共 {sortedDistricts.length} 个区县</p>
               </div>
+              {sortedDistricts.length > 18 && (
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  onClick={() => setShowAllBars((v) => !v)}
+                >
+                  {showAllBars ? '收起至前 18' : `展开全部 ${sortedDistricts.length} 区县`}
+                </button>
+              )}
             </div>
-            <div ref={distBarRef} className="chart-tall" />
+            <div
+              ref={distBarRef}
+              className="chart-tall"
+              style={showAllBars ? { height: Math.max(420, barDistricts.length * 24) } : undefined}
+            />
           </div>
 
           <div className="card panel">
             <div className="panel-head">
-              <h2>区县涨跌明细 ({sortedDistricts.length})</h2>
+              <h2>全部区县涨跌明细 ({sortedDistricts.length})</h2>
               <div className="panel-tools">
                 <div className="seg-group">
                   <button type="button" className={filterDir === 'all' ? 'active' : ''} onClick={() => setFilterDir('all')}>全部</button>
@@ -441,22 +443,25 @@ export function Overview({
         </section>
       )}
 
-      {/* 小区涨跌双榜 */}
+      {/* 小区涨跌双榜（支持点击直接看实拍图与 3D VR） */}
       {(upCommunities.length > 0 || downCommunities.length > 0) && (
         <section className="two-col-grid">
           <div className="card panel">
             <div className="panel-head">
               <h2>小区涨幅榜 TOP {upCommunities.length}</h2>
-              <span className="up-tag">环比领涨</span>
+              <span className="up-tag">点击看实拍 / 3D</span>
             </div>
             <div className="rank-list">
               {upCommunities.map((c, idx) => {
                 const w = isWatched('community', c.id)
                 return (
-                  <div key={c.id} className="rank-row">
+                  <div key={c.id} className="rank-row clickable" onClick={() => onSelectCommunity(c)}>
                     <span className="rank-no">{idx + 1}</span>
                     <div className="rank-info">
-                      <strong>{c.name}</strong>
+                      <strong>
+                        {c.name}
+                        {c.hasVr && <span className="vr-inline-tag">VR</span>}
+                      </strong>
                       <span className="muted-text">{c.district}{c.area ? ` · ${c.area}` : ''}</span>
                     </div>
                     <span className="num">{formatPrice(c.avg, unit)}</span>
@@ -464,7 +469,10 @@ export function Overview({
                     <button
                       type="button"
                       className={`mini-icon-btn ${w ? 'active-star' : ''}`}
-                      onClick={() => onToggleWatch({ kind: 'community', id: c.id, name: c.name, district: c.district })}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        onToggleWatch({ kind: 'community', id: c.id, name: c.name, district: c.district })
+                      }}
                       title={w ? '取消自选' : '加入自选'}
                     >
                       {w ? '★' : '☆'}
@@ -478,16 +486,19 @@ export function Overview({
           <div className="card panel">
             <div className="panel-head">
               <h2>小区跌幅榜 TOP {downCommunities.length}</h2>
-              <span className="down-tag">环比领跌</span>
+              <span className="down-tag">点击看实拍 / 3D</span>
             </div>
             <div className="rank-list">
               {downCommunities.map((c, idx) => {
                 const w = isWatched('community', c.id)
                 return (
-                  <div key={c.id} className="rank-row">
+                  <div key={c.id} className="rank-row clickable" onClick={() => onSelectCommunity(c)}>
                     <span className="rank-no">{idx + 1}</span>
                     <div className="rank-info">
-                      <strong>{c.name}</strong>
+                      <strong>
+                        {c.name}
+                        {c.hasVr && <span className="vr-inline-tag">VR</span>}
+                      </strong>
                       <span className="muted-text">{c.district}{c.area ? ` · ${c.area}` : ''}</span>
                     </div>
                     <span className="num">{formatPrice(c.avg, unit)}</span>
@@ -495,7 +506,10 @@ export function Overview({
                     <button
                       type="button"
                       className={`mini-icon-btn ${w ? 'active-star' : ''}`}
-                      onClick={() => onToggleWatch({ kind: 'community', id: c.id, name: c.name, district: c.district })}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        onToggleWatch({ kind: 'community', id: c.id, name: c.name, district: c.district })
+                      }}
                       title={w ? '取消自选' : '加入自选'}
                     >
                       {w ? '★' : '☆'}

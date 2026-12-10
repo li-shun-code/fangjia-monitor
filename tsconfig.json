@@ -18,10 +18,10 @@
   "exclude": [
     "src/data.ts",
     "src/router.ts",
+    "src/staticFallback.ts",
     "src/views/Locations.tsx",
     "src/views/Community.tsx",
     "src/components/HouseCard.tsx",
-    "src/components/Lightbox.tsx",
     "src/components/RankBars.tsx",
     "src/components/TrendChart.tsx"
   ]

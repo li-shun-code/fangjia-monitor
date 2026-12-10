@@ -16,6 +16,7 @@ interface DistrictDrawerProps {
   isCompared: (kind: 'district' | 'community', id: string) => boolean
   onToggleWatch: (item: { kind: 'district' | 'community'; id: string; name: string; district?: string }) => void
   onToggleCompare: (item: { kind: 'district' | 'community'; id: string; name: string; district?: string }) => void
+  onSelectCommunity: (c: CommunityItem) => void
   onClose: () => void
 }
 
@@ -31,19 +32,19 @@ export function DistrictDrawer({
   isCompared,
   onToggleWatch,
   onToggleCompare,
+  onSelectCommunity,
   onClose,
 }: DistrictDrawerProps) {
   const [detail, setDetail] = useState<DistrictItem | null>(null)
   const [communities, setCommunities] = useState<CommunityItem[]>([])
-  const [loading, setLoading] = useState(false)
 
   useEffect(() => {
     if (!district) return
     setDetail(district)
-    setCommunities(allCommunities.filter((c) => c.districtId === district.id || c.district === district.name))
+    const matched = allCommunities.filter((c) => c.districtId === district.id || c.district === district.name)
+    setCommunities(matched)
 
     const ac = new AbortController()
-    setLoading(true)
     fetchDistrictDetail({
       sourceId,
       city: cityCode,
@@ -54,10 +55,7 @@ export function DistrictDrawer({
         setDetail(res.district)
         if (res.communities.length > 0) setCommunities(res.communities)
       })
-      .catch(() => {
-        // 回退使用总览中已有数据
-      })
-      .finally(() => setLoading(false))
+      .catch(() => {})
 
     return () => ac.abort()
   }, [district, sourceId, cityCode, allCommunities])
@@ -108,12 +106,17 @@ export function DistrictDrawer({
   const watched = isWatched('district', active.id)
   const compared = isCompared('district', active.id)
 
+  // 有图/VR 的小区排前面
+  const orderedCommunities = [...communities].sort(
+    (a, b) => (b.coverImg ? 1 : 0) - (a.coverImg ? 1 : 0) || (b.albumCount ?? 0) - (a.albumCount ?? 0)
+  )
+
   return (
     <div className="drawer-backdrop" onClick={onClose} role="dialog" aria-modal="true" aria-label={`${active.name}详情`}>
       <aside className="drawer-panel" onClick={(e) => e.stopPropagation()}>
         <div className="drawer-head">
           <div>
-            <p className="muted-text">{cityName} · 区县实时详情</p>
+            <p className="muted-text">{cityName} · 区县行情详情</p>
             <h2>{active.name}</h2>
           </div>
           <div className="drawer-head-actions">
@@ -179,20 +182,35 @@ export function DistrictDrawer({
 
           <section className="drawer-section">
             <div className="section-row">
-              <h3>重点小区 ({communities.length})</h3>
-              {loading && <span className="muted-text">加载最新数据…</span>}
+              <h3>重点小区 ({orderedCommunities.length})</h3>
+              <span className="muted-text">点击小区查看实拍图与 3D VR</span>
             </div>
-            {communities.length === 0 ? (
+            {orderedCommunities.length === 0 ? (
               <p className="muted-text">暂无该区县的小区明细数据。</p>
             ) : (
               <div className="drawer-comm-list">
-                {communities.map((c) => {
+                {orderedCommunities.map((c) => {
                   const cw = isWatched('community', c.id)
                   const cc = isCompared('community', c.id)
                   return (
-                    <div key={c.id} className="drawer-comm-row">
-                      <div>
-                        <div className="comm-title">{c.name}</div>
+                    <div
+                      key={c.id}
+                      className="drawer-comm-row clickable"
+                      onClick={() => onSelectCommunity(c)}
+                    >
+                      <div className="comm-thumb-wrap">
+                        {c.coverImg ? (
+                          <img src={c.coverImg} alt={c.name} className="comm-mini-thumb" loading="lazy" />
+                        ) : (
+                          <div className="comm-mini-placeholder">🏠</div>
+                        )}
+                      </div>
+                      <div className="comm-info-col">
+                        <div className="comm-title">
+                          {c.name}
+                          {c.hasVr && <span className="vr-inline-tag">3D VR</span>}
+                          {(c.albumCount ?? 0) > 1 && <span className="tag-chip">{c.albumCount}图</span>}
+                        </div>
                         <div className="muted-text">
                           {c.area || active.name}
                           {c.saleCount ? ` · 在售 ${c.saleCount} 套` : ''}
@@ -201,11 +219,16 @@ export function DistrictDrawer({
                       </div>
                       <div className="comm-right">
                         <div className="comm-price">{formatPrice(c.avg, unit)}</div>
-                        <div className={`comm-mom ${deltaClass(c.mom)}`} style={{ color: c.mom && c.mom > 0 ? UP_COLOR : c.mom && c.mom < 0 ? DOWN_COLOR : undefined }}>
+                        <div
+                          className={`comm-mom ${deltaClass(c.mom)}`}
+                          style={{
+                            color: c.mom && c.mom > 0 ? UP_COLOR : c.mom && c.mom < 0 ? DOWN_COLOR : undefined,
+                          }}
+                        >
                           {formatPct(c.mom)}
                         </div>
                       </div>
-                      <div className="comm-btns">
+                      <div className="comm-btns" onClick={(e) => e.stopPropagation()}>
                         <button
                           type="button"
                           className={`mini-icon-btn ${cw ? 'active-star' : ''}`}

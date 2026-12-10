@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { fetchMeta, fetchOverview } from './api'
+import { CommunityDrawer } from './components/CommunityDrawer'
 import { DistrictDrawer } from './components/DistrictDrawer'
 import { SourceManagerModal } from './components/SourceManagerModal'
 import { TopBar } from './components/TopBar'
@@ -15,6 +16,7 @@ import {
 } from './storage'
 import type {
   CityOption,
+  CommunityItem,
   CompareTarget,
   CustomSourceConfig,
   DistrictItem,
@@ -64,6 +66,7 @@ export function App() {
 
   const [sourceModalOpen, setSourceModalOpen] = useState(false)
   const [selectedDistrict, setSelectedDistrict] = useState<DistrictItem | null>(null)
+  const [selectedCommunity, setSelectedCommunity] = useState<CommunityItem | null>(null)
   const [toast, setToast] = useState<string | null>(null)
 
   const showToast = useCallback((msg: string) => {
@@ -73,13 +76,11 @@ export function App() {
     }, 2400)
   }, [])
 
-  // 应用亮暗主题到 document
   useEffect(() => {
     document.documentElement.dataset.theme = theme
     savePrefs({ city, sourceId, theme })
   }, [city, sourceId, theme])
 
-  // 加载元信息
   useEffect(() => {
     fetchMeta()
       .then((meta) => {
@@ -89,17 +90,16 @@ export function App() {
       .catch(() => {})
   }, [])
 
-  // 合并内置源与自定义源
   const allSources = useMemo<SourceMeta[]>(() => {
     if (!customSource?.url) return builtinSources
     return [
       ...builtinSources,
       {
         id: 'custom',
-        name: customSource.name || '自定义源',
+        name: customSource.name || '自定义在线源',
         shortName: customSource.name || '自定义源',
-        badge: '自定义API',
-        description: `用户配置的实时接口：${customSource.url}`,
+        badge: '在线JSON',
+        description: `浏览器直连在线接口：${customSource.url}`,
         unit: '元/㎡',
         isLive: true,
         supportsCities: cities.map((c) => c.code),
@@ -108,7 +108,6 @@ export function App() {
     ]
   }, [builtinSources, customSource, cities])
 
-  // 实时加载城市行情
   useEffect(() => {
     const ac = new AbortController()
     setLoading(true)
@@ -137,7 +136,27 @@ export function App() {
 
   const cityName = useMemo(() => cities.find((c) => c.code === city)?.name ?? '重庆', [cities, city])
 
-  // 自选管理
+  const handleCityChange = (code: string) => {
+    setCity(code)
+    setSelectedDistrict(null)
+    setSelectedCommunity(null)
+    // 如果切到非重庆城市而当前是重庆专属源，自动切到全国10城源，零报错体验
+    if (code !== 'cq' && (sourceId === 'cq_real' || sourceId === 'cq_hot')) {
+      setSourceId('china_10')
+      showToast('已自动切换至「全国10城」数据源')
+    }
+  }
+
+  const handleSourceChange = (id: string) => {
+    setSourceId(id)
+    setSelectedDistrict(null)
+    setSelectedCommunity(null)
+    if ((id === 'cq_real' || id === 'cq_hot') && city !== 'cq') {
+      setCity('cq')
+      showToast('已自动切回「重庆」查看完整实景与 VR 数据')
+    }
+  }
+
   const makeKey = (kind: 'district' | 'community', id: string) => `${city}:${kind}:${id}`
   const isWatched = useCallback(
     (kind: 'district' | 'community', id: string) => watchlist.some((w) => w.key === makeKey(kind, id)),
@@ -232,7 +251,6 @@ export function App() {
     showToast(`已载入 ${cityName} 前 3 个区县进行对比`)
   }
 
-  // 计算当前触发预警条数
   const alertCount = useMemo(() => {
     if (!data) return 0
     return watchlist.filter((w) => {
@@ -259,16 +277,10 @@ export function App() {
       <TopBar
         cities={cities}
         city={city}
-        onCityChange={(code) => {
-          setCity(code)
-          setSelectedDistrict(null)
-        }}
+        onCityChange={handleCityChange}
         sources={allSources}
         sourceId={sourceId}
-        onSourceChange={(id) => {
-          setSourceId(id)
-          setSelectedDistrict(null)
-        }}
+        onSourceChange={handleSourceChange}
         onOpenSourceManager={() => setSourceModalOpen(true)}
         tab={tab}
         onTabChange={setTab}
@@ -278,7 +290,7 @@ export function App() {
         onRefresh={() => {
           setForceRefresh(true)
           setRefreshTick((t) => t + 1)
-          showToast('正在实时拉取最新行情…')
+          showToast('正在刷新最新在线行情…')
         }}
         theme={theme}
         onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
@@ -290,7 +302,7 @@ export function App() {
       <main className="main-content">
         {error ? (
           <div className="card error-state">
-            <h2>当前数据源拉取失败</h2>
+            <h2>当前数据源加载失败</h2>
             <p className="muted-text">{error}</p>
             <div className="error-actions">
               <button
@@ -303,11 +315,13 @@ export function App() {
               >
                 重试当前数据源
               </button>
-              {sourceId !== 'demo' && (
-                <button type="button" className="btn-secondary" onClick={() => setSourceId('demo')}>
-                  切换到「基准演示源」
-                </button>
-              )}
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => handleSourceChange(city === 'cq' ? 'cq_real' : 'china_10')}
+              >
+                切换到默认可用源
+              </button>
               <button type="button" className="btn-ghost" onClick={() => setSourceModalOpen(true)}>
                 打开数据源管理
               </button>
@@ -316,7 +330,7 @@ export function App() {
         ) : !data ? (
           <div className="card loading-state" aria-live="polite">
             <div className="spinner" />
-            <p>正在实时获取 {cityName} 房价行情…</p>
+            <p>正在加载 {cityName} 房价行情与实景数据…</p>
           </div>
         ) : (
           <>
@@ -329,6 +343,7 @@ export function App() {
                 onToggleWatch={handleToggleWatch}
                 onToggleCompare={handleToggleCompare}
                 onSelectDistrict={setSelectedDistrict}
+                onSelectCommunity={setSelectedCommunity}
                 onGoCompareSources={() => {
                   setCompareMode('sources')
                   setTab('compare')
@@ -343,6 +358,7 @@ export function App() {
                 onToggleWatch={handleToggleWatch}
                 onToggleCompare={handleToggleCompare}
                 onSelectDistrict={setSelectedDistrict}
+                onSelectCommunity={setSelectedCommunity}
               />
             )}
             {tab === 'compare' && (
@@ -369,7 +385,7 @@ export function App() {
                 }}
                 onQuickSeedTargets={handleQuickSeedTargets}
                 onSelectSource={(id) => {
-                  setSourceId(id)
+                  handleSourceChange(id)
                   setTab('overview')
                 }}
               />
@@ -380,8 +396,9 @@ export function App() {
                 data={data}
                 onUpdateAlert={handleUpdateAlert}
                 onRemove={handleRemoveWatch}
-                onSwitchCity={(c) => setCity(c)}
+                onSwitchCity={handleCityChange}
                 onSelectDistrict={setSelectedDistrict}
+                onSelectCommunity={setSelectedCommunity}
                 onToggleCompare={handleToggleCompare}
               />
             )}
@@ -390,7 +407,7 @@ export function App() {
       </main>
 
       <footer className="app-footer">
-        房价实时监控看板 · 零离线采集 · 支持多数据源实时切换与对比 · 数据仅供参考
+        房价实时监控看板 · 纯在线零代理 · 多数据源切换 · 小区实拍相册与 3D VR 看房 · 数据仅供参考
       </footer>
 
       <DistrictDrawer
@@ -405,7 +422,38 @@ export function App() {
         isCompared={isCompared}
         onToggleWatch={handleToggleWatch}
         onToggleCompare={handleToggleCompare}
+        onSelectCommunity={(c) => {
+          setSelectedCommunity(c)
+        }}
         onClose={() => setSelectedDistrict(null)}
+      />
+
+      <CommunityDrawer
+        community={selectedCommunity}
+        cityName={cityName}
+        unit={data?.city.unit || data?.source.unit || '元/㎡'}
+        theme={theme}
+        isWatched={selectedCommunity ? isWatched('community', selectedCommunity.id) : false}
+        isCompared={selectedCommunity ? isCompared('community', selectedCommunity.id) : false}
+        onToggleWatch={() =>
+          selectedCommunity &&
+          handleToggleWatch({
+            kind: 'community',
+            id: selectedCommunity.id,
+            name: selectedCommunity.name,
+            district: selectedCommunity.district,
+          })
+        }
+        onToggleCompare={() =>
+          selectedCommunity &&
+          handleToggleCompare({
+            kind: 'community',
+            id: selectedCommunity.id,
+            name: selectedCommunity.name,
+            district: selectedCommunity.district,
+          })
+        }
+        onClose={() => setSelectedCommunity(null)}
       />
 
       <SourceManagerModal
@@ -416,13 +464,13 @@ export function App() {
         city={city}
         customSource={customSource}
         onSelectSource={(id) => {
-          setSourceId(id)
+          handleSourceChange(id)
           showToast('已切换数据源')
         }}
         onSaveCustomSource={(cfg) => {
           setCustomSource(cfg)
           saveCustomSource(cfg)
-          if (!cfg && sourceId === 'custom') setSourceId('demo')
+          if (!cfg && sourceId === 'custom') setSourceId(city === 'cq' ? 'cq_real' : 'china_10')
         }}
       />
 

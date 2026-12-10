@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { deltaClass, formatPct, formatPrice } from '../charts'
-import type { DistrictItem, OverviewResponse, WatchItem } from '../types'
+import type { CommunityItem, DistrictItem, OverviewResponse, WatchItem } from '../types'
 
 interface WatchlistProps {
   items: WatchItem[]
@@ -9,6 +9,7 @@ interface WatchlistProps {
   onRemove: (key: string) => void
   onSwitchCity: (cityCode: string) => void
   onSelectDistrict: (d: DistrictItem) => void
+  onSelectCommunity: (c: CommunityItem) => void
   onToggleCompare: (item: { kind: 'district' | 'community'; id: string; name: string; district?: string }) => void
 }
 
@@ -34,6 +35,7 @@ export function Watchlist({
   onRemove,
   onSwitchCity,
   onSelectDistrict,
+  onSelectCommunity,
   onToggleCompare,
 }: WatchlistProps) {
   const unit = data.city.unit || data.source.unit
@@ -45,6 +47,7 @@ export function Watchlist({
       let mom: number | null = null
       let yoy: number | null = null
       let districtObj: DistrictItem | null = null
+      let communityObj: CommunityItem | null = null
 
       if (sameCity) {
         if (item.kind === 'district') {
@@ -61,12 +64,13 @@ export function Watchlist({
             avg = found.avg
             mom = found.mom
             yoy = found.yoy
+            communityObj = found
           }
         }
       }
 
       const alert = evaluateAlert(item, avg, mom)
-      return { item, sameCity, avg, mom, yoy, districtObj, alert }
+      return { item, sameCity, avg, mom, yoy, districtObj, communityObj, alert }
     })
   }, [items, data])
 
@@ -89,7 +93,7 @@ export function Watchlist({
       </div>
 
       <div className="watch-grid">
-        {enriched.map(({ item, sameCity, avg, mom, yoy, districtObj, alert }) => (
+        {enriched.map(({ item, sameCity, avg, mom, yoy, districtObj, communityObj, alert }) => (
           <article key={item.key} className={`card watch-card ${alert.triggered ? 'alert-hit' : ''}`}>
             <div className="watch-head">
               <div>
@@ -134,7 +138,7 @@ export function Watchlist({
               </div>
             ) : (
               <div className="watch-other-city">
-                <span className="muted-text">属于「{item.cityName}」，切换城市查看实时价格</span>
+                <span className="muted-text">属于「{item.cityName}」，切换城市查看价格</span>
                 <button type="button" className="btn-link" onClick={() => onSwitchCity(item.cityCode)}>
                   切到{item.cityName} →
                 </button>
@@ -149,7 +153,7 @@ export function Watchlist({
 
             <div className="alert-inputs">
               <label>
-                <span>目标低价 ({unit.includes('指数') ? '指数' : '元/㎡'})</span>
+                <span>目标低价 (元/㎡)</span>
                 <input
                   type="number"
                   min={0}
@@ -185,6 +189,15 @@ export function Watchlist({
                 onClick={() => onSelectDistrict(districtObj)}
               >
                 查看区县走势与商圈详情 →
+              </button>
+            )}
+            {communityObj && (
+              <button
+                type="button"
+                className="btn-ghost full-btn"
+                onClick={() => onSelectCommunity(communityObj)}
+              >
+                查看小区实拍图与 3D VR →
               </button>
             )}
           </article>
