@@ -1,20 +1,34 @@
-// 图表挂载 hook：容器尺寸变化自适应，卸载销毁
 import { useEffect, useRef } from 'react'
-import { echarts, chartBase } from './charts'
+import type { EChartsCoreOption } from 'echarts/core'
+import { echarts } from './charts'
 
-export function useChart(build: (ec: typeof echarts) => echarts.EChartsCoreOption, deps: unknown[]) {
+export function useChart(option: EChartsCoreOption | null, onClick?: (params: any) => void) {
   const ref = useRef<HTMLDivElement>(null)
+  const clickRef = useRef(onClick)
+  clickRef.current = onClick
+
   useEffect(() => {
-    if (!ref.current) return
-    const inst = echarts.init(ref.current)
-    inst.setOption({ ...chartBase, ...build(echarts) })
-    const ro = new ResizeObserver(() => inst.resize())
-    ro.observe(ref.current)
+    const el = ref.current
+    if (!el || !option) return
+    const chart = echarts.getInstanceByDom(el) ?? echarts.init(el)
+    chart.setOption(option, true)
+    chart.off('click')
+    if (clickRef.current) {
+      chart.on('click', (p) => clickRef.current?.(p))
+    }
+    const ro = new ResizeObserver(() => chart.resize())
+    ro.observe(el)
     return () => {
       ro.disconnect()
-      inst.dispose()
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, deps)
+  }, [option])
+
+  useEffect(() => {
+    const el = ref.current
+    return () => {
+      if (el) echarts.getInstanceByDom(el)?.dispose()
+    }
+  }, [])
+
   return ref
 }
